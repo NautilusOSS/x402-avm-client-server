@@ -94,26 +94,74 @@ x402-basic-demo server listening on http://localhost:3000
 Payment verified — txId: ABC123...
 ```
 
-## How Verification Works
+## How It Works
 
-The server reuses the validation pattern from
+### 1. Client requests a premium resource
+
+The client sends `GET /premium/joke` to the server. Instead of returning the
+joke, the server responds with **HTTP 402** and a JSON body describing what
+payment is needed: amount, receiver address, network, and an
+[ARC-2](https://dev.algorand.co/arc-standards/arc-0002/) formatted note
+identifying the resource.
+
+### 2. Client builds and signs a payment transaction
+
+Using `algosdk`, the client constructs a native VOI payment transaction with the
+exact receiver, amount (10,000 microunits = 0.01 VOI), and note from the 402
+response. It then signs the transaction locally with the client's private key.
+
+### 3. Client submits payment proof
+
+The signed transaction is base64-encoded and sent back to
+`POST /premium/joke/pay` as `{ signedTxns: ["<base64>"] }`.
+
+### 4. Server verifies and submits the payment
+
+The server's verification logic (`verifyPayment.ts`) follows the validation
+pattern from
 [x402-avm-facilitator](https://github.com/NautilusOSS/x402-avm-facilitator):
 
-1. Decode base64 signed transactions via `algosdk.decodeSignedTransaction`
-2. Verify genesis hash matches the expected network (Voi mainnet)
-3. Find a `pay` transaction matching the required **receiver**, **amount**, and
-   **note**
-4. Submit the signed transaction group to the network
-5. Wait for on-chain confirmation
+1. **Decode** each signed transaction from base64 via
+   `algosdk.decodeSignedTransaction`
+2. **Check the genesis hash** to confirm it targets the correct network (Voi
+   mainnet)
+3. **Find a matching `pay` transaction** in the group with the right receiver,
+   amount (\u2265 10,000 microunits), and note
+4. **Submit** the raw transaction to the Voi network via algod
+5. **Wait for on-chain confirmation** (up to 5 rounds)
+
+### 5. Server returns the premium content
+
+If the payment confirms on-chain, the server responds with the protected
+resource. If anything fails (wrong network, insufficient amount, submission
+error), it returns 400 with error details.
+
+### Trust model
+
+The server never holds the client's keys. The client signs locally, but the
+server is the one that actually submits the transaction to the blockchain. The
+premium content is only released after on-chain confirmation — no trust required.
+
+### ARC-2 Note Format
+
+Transaction notes use the
+[ARC-2](https://dev.algorand.co/arc-standards/arc-0002/) structured format:
+
+```
+x402:j{"resource":"/premium/joke"}
+```
+
+The format is `<dappName>:<formatChar><data>` where `j` indicates JSON. This
+makes the payment's purpose machine-readable on-chain.
 
 ## Payment Details
 
-| Field    | Value                               |
-| -------- | ----------------------------------- |
-| Amount   | 0.01 VOI (10,000 microunits)        |
-| Asset    | VOI (native)                        |
-| Network  | `voi:mainnet`                       |
-| Note     | `x402 payment for /premium/joke`    |
+| Field    | Value                                  |
+| -------- | -------------------------------------- |
+| Amount   | 0.01 VOI (10,000 microunits)           |
+| Asset    | VOI (native)                           |
+| Network  | `voi:mainnet`                          |
+| Note     | `x402:j{"resource":"/premium/joke"}`   |
 
 ## Dependencies
 

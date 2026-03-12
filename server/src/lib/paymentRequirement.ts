@@ -1,3 +1,5 @@
+import { encodeArc2Note } from "./arc2.js";
+
 export interface PaymentRequirement {
   price: string;
   asset: string;
@@ -16,7 +18,7 @@ export function getPaymentRequirement(): PaymentRequirement {
     asset: "VOI",
     receiver,
     network: process.env.NETWORK ?? "voi:mainnet",
-    note: "x402 payment for /premium/joke",
+    note: encodeArc2Note("x402", "j", { resource: "/premium/joke" }),
     amountMicrounits: 10_000,
   };
 }
